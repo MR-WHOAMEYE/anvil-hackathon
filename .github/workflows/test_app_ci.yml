@@ -1,0 +1,125 @@
+name: CI — Test App (NEXUS Monitored)
+
+on:
+  push:
+    paths:
+      - "test_app/**"
+  pull_request:
+    paths:
+      - "test_app/**"
+
+jobs:
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install -r test_app/requirements.txt
+
+      - name: Run pytest
+        id: pytest
+        run: |
+          cd test_app
+          python -m pytest tests/ -v --tb=short --json-report \
+            --json-report-file=../test-results.json 2>&1 | tee test-output.txt
+          echo "exit_code=${PIPESTATUS[0]}" >> $GITHUB_OUTPUT
+        continue-on-error: true
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: test-results.json
+
+      # ── Fire NEXUS webhook on test failure ─────────────────────────────
+      - name: Notify NEXUS — Test Failure
+        if: steps.pytest.outputs.exit_code != '0'
+        env:
+          NEXUS_WEBHOOK_URL: ${{ secrets.NEXUS_WEBHOOK_URL }}
+          NEXUS_WEBHOOK_SECRET: ${{ secrets.NEXUS_WEBHOOK_SECRET }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TEST_OUTPUT=$(cat test_app/test-output.txt | head -100)
+          COMMIT_SHA="${{ github.sha }}"
+          COMMIT_MSG="${{ github.event.head_commit.message }}"
+          PUSHER="${{ github.actor }}"
+          REPO="${{ github.repository }}"
+          REF="${{ github.ref }}"
+
+          PAYLOAD=$(python3 -c "
+          import json, sys
+          payload = {
+            'source': 'github',
+            'event_type': 'ci_failure',
+            'error_type': 'CITestFailure',
+            'message': 'CI tests failed on push to ${REF}',
+            'stack_trace': '''$TEST_OUTPUT''',
+            'affected_files': ['test_app/app.py', 'test_app/tests/test_app.py'],
+            'environment': 'ci',
+            'release': '${COMMIT_SHA}'[:8],
+            'metadata': {
+              'commit_sha': '${COMMIT_SHA}',
+              'commit_message': '${COMMIT_MSG}',
+              'pusher': '${PUSHER}',
+              'repo': '${REPO}',
+              'ref': '${REF}',
+              'run_id': '${{ github.run_id }}',
+              'run_url': 'https://github.com/${REPO}/actions/runs/${{ github.run_id }}'
+            }
+          }
+          print(json.dumps(payload))
+          ")
+
+          # Compute HMAC-SHA256 signature if secret is set
+          if [ -n "$NEXUS_WEBHOOK_SECRET" ]; then
+            SIG=$(echo -n "$PAYLOAD" | openssl dgst -sha256 -hmac "$NEXUS_WEBHOOK_SECRET" | awk '{print $2}')
+            HEADERS='-H "X-Hub-Signature-256: sha256='$SIG'"'
+          else
+            HEADERS=""
+          fi
+
+          curl -s -X POST "$NEXUS_WEBHOOK_URL/webhook/github" \
+            -H "Content-Type: application/json" \
+            -H "X-GitHub-Event: ci_failure" \
+            $HEADERS \
+            -d "$PAYLOAD" \
+            --max-time 10 || echo "NEXUS webhook delivery failed (non-fatal)"
+
+          echo "NEXUS alerted about CI failure"
+
+      # ── Notify NEXUS — Test Pass (clears alert) ─────────────────────
+      - name: Notify NEXUS — Tests Passed
+        if: steps.pytest.outputs.exit_code == '0'
+        env:
+          NEXUS_WEBHOOK_URL: ${{ secrets.NEXUS_WEBHOOK_URL }}
+        run: |
+          PAYLOAD=$(python3 -c "
+          import json
+          print(json.dumps({
+            'source': 'github',
+            'event_type': 'ci_success',
+            'message': 'All CI tests passed on ${{ github.ref }}',
+            'release': '${{ github.sha }}'[:8],
+            'status': 'healthy'
+          }))
+          ")
+          curl -s -X POST "$NEXUS_WEBHOOK_URL/webhook/github" \
+            -H "Content-Type: application/json" \
+            -H "X-GitHub-Event: ci_success" \
+            -d "$PAYLOAD" \
+            --max-time 10 || true
+
+      - name: Fail job if tests failed
+        if: steps.pytest.outputs.exit_code != '0'
+        run: exit 1

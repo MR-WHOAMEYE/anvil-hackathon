@@ -1,0 +1,61 @@
+# ── Python ────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.pyd
+*.pyo
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.env.local
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+*.egg
+.eggs/
+wheels/
+
+# pytest / testing
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.log
+test-results.json
+test-output.txt
+
+# ── Environment & Secrets ─────────────────────────────────────
+.env
+*.env
+!.env.example
+
+# ── NEXUS Runtime Data ────────────────────────────────────────
+nexus_data/
+nexus_data/nexus.db
+nexus_data/chroma_db/
+nexus_data/spans.jsonl
+
+# ── IDEs ──────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# ── OS ────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Node (dashboard assets if added later) ────────────────────
+node_modules/
+npm-debug.log*
+
+# ── Logs ──────────────────────────────────────────────────────
+*.log
+logs/

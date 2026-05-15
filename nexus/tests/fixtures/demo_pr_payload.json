@@ -1,0 +1,43 @@
+{
+  "action": "push",
+  "ref": "refs/heads/main",
+  "source": "github",
+  "error_type": "SQLInjectionVulnerability",
+  "message": "SQL injection vulnerability detected in db.py — f-string interpolation used in SQL query construction allows arbitrary SQL execution via user-controlled input",
+  "stack_trace": "Traceback (most recent call last):\n  File \"db.py\", line 5, in get_user\n    query = f\"SELECT * FROM users WHERE username = '{username}'\"\n  File \"/usr/lib/python3.11/sqlite3/dbapi2.py\", line 324, in execute\n    return self.__connection.execute(sql)\nsqlite3.OperationalError: unrecognized token: \"''; DROP TABLE users; --\"",
+  "affected_files": ["db.py"],
+  "severity_hint": "P1",
+  "repository": {
+    "full_name": "your-org/demo-repo",
+    "default_branch": "main"
+  },
+  "sender": {
+    "login": "nexus-demo"
+  },
+  "event": {
+    "exception": {
+      "values": [
+        {
+          "type": "OperationalError",
+          "value": "unrecognized token: \"''; DROP TABLE users; --\"",
+          "stacktrace": {
+            "frames": [
+              {
+                "filename": "db.py",
+                "lineno": 5,
+                "function": "get_user",
+                "context_line": "query = f\"SELECT * FROM users WHERE username = '{username}'\""
+              },
+              {
+                "filename": "app.py",
+                "lineno": 42,
+                "function": "handle_login",
+                "context_line": "user = get_user(request.form['username'])"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
