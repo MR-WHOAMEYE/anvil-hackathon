@@ -183,28 +183,55 @@ class NexusSettings(BaseSettings):
     )
 
     # ──────────────────────────────────────────────
+    # Feature Config — Rollback Agent (F03)
+    # ──────────────────────────────────────────────
+    ROLLBACK_CONFIDENCE_THRESHOLD: float = Field(default=0.85, description="Min confidence for autonomous rollback")
+    ROLLBACK_BLAST_THRESHOLD: float = Field(default=0.60, description="Min blast radius score for rollback")
+    ROLLBACK_WAIT_MINUTES: int = Field(default=10, description="Minutes to wait for PR review before rollback")
+
+    # ──────────────────────────────────────────────
+    # Feature Config — SLA Tracker (F11)
+    # ──────────────────────────────────────────────
+    SLA_P0_MINUTES: int = Field(default=30, description="P0 SLA threshold in minutes")
+    SLA_P1_MINUTES: int = Field(default=60, description="P1 SLA threshold in minutes")
+    SLA_P2_MINUTES: int = Field(default=240, description="P2 SLA threshold in minutes")
+    SLA_P3_MINUTES: int = Field(default=1440, description="P3 SLA threshold in minutes")
+
+    # ──────────────────────────────────────────────
+    # Feature Config — Predictive Detection (F01)
+    # ──────────────────────────────────────────────
+    PREDICTOR_RISK_THRESHOLD: float = Field(default=0.70, description="Min risk score to send preemptive alert")
+    PREDICTOR_POLL_SECONDS: int = Field(default=900, description="Predictor polling interval (seconds)")
+
+    # ──────────────────────────────────────────────
+    # Feature Config — Blast Radius (F02)
+    # ──────────────────────────────────────────────
+    REVENUE_PER_USER_PER_MINUTE: float = Field(default=0.05, description="Revenue per user per minute (₹)")
+    TOTAL_ACTIVE_USERS: int = Field(default=50000, description="Total active user count for blast radius calc")
+
+    # ──────────────────────────────────────────────
+    # Feature Config — Voice Briefing (F09)
+    # ──────────────────────────────────────────────
+    TWILIO_ACCOUNT_SID: str = Field(default="", description="Twilio Account SID")
+    TWILIO_AUTH_TOKEN: str = Field(default="", description="Twilio Auth Token")
+    TWILIO_FROM_NUMBER: str = Field(default="", description="Twilio sender phone number")
+    ONCALL_PHONE_NUMBER: str = Field(default="", description="On-call engineer phone number for voice alerts")
+
+    # ──────────────────────────────────────────────
     # Application Settings
     # ──────────────────────────────────────────────
     APP_HOST: str = Field(default="0.0.0.0", description="FastAPI bind host")
     APP_PORT: int = Field(default=8000, description="FastAPI bind port")
     SQLITE_DB_PATH: str = Field(default="./nexus_data/nexus.db", description="SQLite database file path")
     CHROMA_DB_PATH: str = Field(default="./nexus_data/chroma_db", description="ChromaDB persistence directory")
+    NEXUS_PUBLIC_URL: str = Field(default="http://localhost:8000", description="Public URL for webhook registration")
 
     # ──────────────────────────────────────────────
     # Confidence Thresholds
     # ──────────────────────────────────────────────
-    CONFIDENCE_THRESHOLD: float = Field(
-        default=0.82,
-        description="Minimum confidence to proceed with PR creation"
-    )
-    ESCALATION_THRESHOLD: float = Field(
-        default=0.60,
-        description="Below this confidence after max loops → escalate to human"
-    )
-    MAX_REASONING_LOOPS: int = Field(
-        default=3,
-        description="Maximum self-critique reasoning loops before escalation"
-    )
+    CONFIDENCE_THRESHOLD: float = Field(default=0.82, description="Minimum confidence to proceed with PR creation")
+    ESCALATION_THRESHOLD: float = Field(default=0.60, description="Below this confidence after max loops → escalate to human")
+    MAX_REASONING_LOOPS: int = Field(default=3, description="Maximum self-critique reasoning loops before escalation")
 
     model_config = {
         "env_file": ".env",

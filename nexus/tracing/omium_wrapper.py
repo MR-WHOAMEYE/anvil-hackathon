@@ -151,6 +151,31 @@ def _start_span(
     return LocalSpan(name=name, parent_id=parent_id, attributes=attributes)
 
 
+@contextmanager
+def start_span(name: str, parent_id: Optional[str] = None, **attributes):
+    """
+    Public context manager for tracing spans. Usage:
+
+        with start_span("my_step") as span:
+            span.set_attribute("key", "value")
+            # ... do work ...
+
+    Automatically calls finish() on exit, even on exception.
+    """
+    span = _start_span(name, parent_id=parent_id, attributes=dict(attributes))
+    try:
+        yield span
+        if hasattr(span, "set_status"):
+            span.set_status("ok")
+    except Exception as exc:
+        if hasattr(span, "set_status"):
+            span.set_status("error", str(exc))
+        raise
+    finally:
+        if hasattr(span, "finish"):
+            span.finish()
+
+
 # ═══════════════════════════════════════════════════
 # Decorator: @omium_span
 # ═══════════════════════════════════════════════════

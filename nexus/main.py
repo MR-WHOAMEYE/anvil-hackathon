@@ -21,13 +21,15 @@ from pathlib import Path
 from typing import AsyncGenerator, Optional
 
 import httpx
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
 from nexus.config import settings
 from nexus.dashboard.app import get_dashboard_html
+from nexus.warroom.dashboard import get_warroom_html
+from nexus.warroom.manager import war_room
 from nexus.memory.incident_queue import IncidentDB
 from nexus.tracing.structured_logger import configure_logging, get_logger
 
@@ -89,6 +91,17 @@ db = IncidentDB(db_path=settings.SQLITE_DB_PATH)
 
 
 # ═══════════════════════════════════════════════════
+# Startup / Lifespan Events
+# ═══════════════════════════════════════════════════
+
+@app.on_event("startup")
+async def on_startup():
+    """Start background services when FastAPI boots."""
+    from nexus.features.predictive_detection import start_predictor_loop
+    asyncio.create_task(start_predictor_loop())
+    logger.info("background_services_started", services=["predictive_detection"])
+
+# ═══════════════════════════════════════════════════
 # Signature Validation Helpers
 # ═══════════════════════════════════════════════════
 
@@ -139,13 +152,14 @@ def validate_linear_signature(payload_body: bytes, signature: str, secret: str) 
 
 async def trigger_workflow(payload: dict, source: str) -> str:
     """
-    Start a Temporal workflow for the given payload.
+    Start the full autonomous pipeline for the given payload.
 
-    Falls back to direct agent execution if Temporal is unavailable.
+    Attempts Temporal first; falls back to direct full pipeline execution
+    (all 5 agents + all 14 features) when Temporal is unavailable.
 
     Args:
         payload: Raw webhook payload
-        source: Source system identifier
+        source:  Source system identifier (github, sentry, slack, linear)
 
     Returns:
         Incident ID string
@@ -154,7 +168,7 @@ async def trigger_workflow(payload: dict, source: str) -> str:
 
     try:
         from temporalio.client import Client
-        client = await Client.connect(settings.TEMPORAL_HOST)
+        client = await Client.connect(settings.TEMPORAL_HOST, timeout=2)
         await client.execute_workflow(
             "IncidentWorkflow",
             payload,
@@ -163,16 +177,26 @@ async def trigger_workflow(payload: dict, source: str) -> str:
         )
         logger.info("workflow_started", incident_id=incident_id, source=source, mode="temporal")
     except Exception as e:
-        logger.warning("temporal_unavailable", error=str(e), action="direct_execution")
-        # Fallback: run signal agent directly for immediate feedback
+        logger.warning("temporal_unavailable", error=str(e)[:80], action="full_pipeline_fallback")
+
+        # ── Full pipeline: all 5 agents + all 14 features ─────────────────
         try:
-            from nexus.agents.signal_agent import SignalAgent
-            agent = SignalAgent(db=db)
-            result = await agent.run(payload)
-            incident_id = result.get("incident_id", incident_id)
-            logger.info("direct_signal_complete", incident_id=incident_id, source=source)
-        except Exception as agent_err:
-            logger.error("direct_execution_failed", error=str(agent_err))
+            from nexus.pipeline import run_full_pipeline
+            # Run in background so webhook returns immediately
+            asyncio.create_task(
+                run_full_pipeline(payload, source, incident_id, db)
+            )
+            logger.info("full_pipeline_started", incident_id=incident_id, source=source)
+        except Exception as pipeline_err:
+            logger.error("full_pipeline_failed", error=str(pipeline_err))
+            # Last resort: just run signal
+            try:
+                from nexus.agents.signal_agent import SignalAgent
+                agent = SignalAgent(db=db)
+                result = await agent.run(payload)
+                incident_id = result.get("incident_id", incident_id)
+            except Exception as agent_err:
+                logger.error("signal_fallback_failed", error=str(agent_err))
 
     # Broadcast SSE alert to all connected dashboard clients
     await _broadcast_alert({
@@ -315,6 +339,24 @@ async def webhook_slack(request: Request):
 async def dashboard():
     """Serve the live confidence monitoring dashboard."""
     return get_dashboard_html()
+
+
+@app.get("/warroom", response_class=HTMLResponse)
+async def warroom():
+    """Serve the real-time incident war room dashboard."""
+    return get_warroom_html()
+
+
+@app.websocket("/ws/warroom")
+async def warroom_ws(websocket: WebSocket):
+    """WebSocket endpoint for the war room — streams all agent events."""
+    await war_room.connect(websocket)
+    try:
+        while True:
+            # Keep connection alive; all data flows server→client
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        war_room.disconnect(websocket)
 
 
 @app.get("/api/states")
